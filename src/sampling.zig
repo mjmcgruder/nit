@@ -127,16 +127,21 @@ pub fn sampleLights(
     return .{ all_light_sample, light };
 }
 
+inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
+    const r: f32 = @sqrt(rng.float32());
+    const t: f32 = 2.0 * std.math.pi * rng.float32();
+    const x: f32 = r * @cos(t);
+    const y: f32 = r * @sin(t);
+    return .{ x, y };
+}
+
 /// Cosine-weighted hemisphere sampling using Malley's method... sortof.
 /// Really this function samples the light transport equation integrand assuming a Lambertian BRDF
 /// and constant incoming radiance.
 /// NOTE: The input normal vector MUST be normalized for correct results.
 pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Sample {
     assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
-    const r: f32 = @sqrt(rng.float32());
-    const t: f32 = 2.0 * std.math.pi * rng.float32();
-    const x: f32 = r * @cos(t);
-    const y: f32 = r * @sin(t);
+    const x, const y = sampleDisc(rng);
     const z: f32 = @sqrt(@max(1.0 - x * x - y * y, 0.0));
     const x_axis, const y_axis, const z_axis = buildCoordinateAxes(n);
     const d = normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
