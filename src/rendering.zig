@@ -23,6 +23,8 @@ pub const Renderers = enum {
 const bump = 1.0e-5;
 const zero: Vec3 = @splat(0.0);
 
+const alpha: f32 = 0.5; // TODO: temporarily fixed
+
 pub fn renderDepth(camera_ray: prim.Ray, scene: geom.Scene) Vec3 {
     const far = geom.IntersectResult{ .geom = .{ .t = std.math.floatMax(f32) } };
     const d: f32 = (geom.intersectScene(camera_ray, scene) orelse far).geom.t;
@@ -40,6 +42,16 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
             } else {
                 break :specular_brdf @splat(0.0);
             }
+        },
+        geom.Material.rough => rough_brdf: {
+            const l0, const l1, const l2 = samp.buildCoordinateAxes(n);
+            const lwi: Vec3 = .{ dot(wi, l0), dot(wi, l1), dot(wi, l2) };
+            const lwr: Vec3 = .{ dot(wr, l0), dot(wr, l1), dot(wr, l2) };
+            const lwm: Vec3 = div(lwi + lwr, math.mag(lwi + lwr));
+            break :rough_brdf div(
+                mul(mul(samp.D(lwm, alpha), surf.refl), samp.G(lwi, lwr, alpha)),
+                (4.0 * lwi[2] * lwr[2]),
+            );
         },
     };
 }
@@ -133,6 +145,7 @@ pub fn render(
                 const sample: samp.Sample = switch (intersect.mtrl) {
                     geom.Material.diffuse => samp.sampleLambertianBRDF(norm, rng),
                     geom.Material.specular => samp.sampleSpecularBRDF(norm, mul(oppr.d, -1.0)),
+                    geom.Material.rough => samp.sampleRoughReflection(norm, mul(oppr.d, -1.0), alpha, rng),
                 };
                 const oppi = prim.Ray{
                     .o = add(add(oppr.o, mul(oppr.d, intersect.geom.t)), mul(norm, bump)),

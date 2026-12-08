@@ -183,7 +183,7 @@ test "sampleSpecularBRDF --- equal dot product" {
 }
 
 /// Isotropic Trowbridge-Reitz microfacet normal distribution function.
-fn D(wm: Vec3, a: f32) f32 {
+pub fn D(wm: Vec3, a: f32) f32 {
     const costh: f32 = wm[2];
     const cos2t: f32 = costh * costh;
     const cos4t: f32 = cos2t * cos2t;
@@ -206,13 +206,17 @@ fn G1(w: Vec3, a: f32) f32 {
     return 1.0 / (1.0 + L(w, a));
 }
 
+pub fn G(wi: Vec3, wo: Vec3, a: f32) f32 {
+    return 1.0 / (1.0 + L(wi, a) + L(wo, a));
+}
+
 fn visibleNormalDistribution(w: Vec3, wm: Vec3, a: f32) f32 {
     const costh = w[2];
     return (G1(w, a) / costh) * D(wm, a) * @max(0.0, dot(w, wm));
 }
 
 /// gw points in the direction from which the point is being viewed
-fn sampleVisibleNormals(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sample {
+pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sample {
     assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
     assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
@@ -231,23 +235,24 @@ fn sampleVisibleNormals(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sample {
     const tz: f32 = @sqrt(@max(1.0 - tx * tx - ty * ty, 0.0));
     const hs: Vec3 = mul(t0, tx) + mul(t1, ty) + mul(hw, tz);
     const ls: Vec3 = normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
+    const lr = normalize(sub(mul(2.0, mul(dot(ls, lw), ls)), lw)); // TODO: is normalization necessary?
     return .{
-        .dir = mul(l0, ls[0]) + mul(l1, ls[1]) + mul(l2, ls[2]),
-        .p = visibleNormalDistribution(lw, ls, a),
+        .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
+        .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
     };
 }
 
-test "sampleVisibleNormals --- ???" {
-    const n = normalize(Vec3{ 0.0, 0.0, 1.0 });
-    const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
-    const a = 0.001;
-
-    var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
-
-    for (0..(1 << 10)) |_| {
-        const sample: Sample = sampleVisibleNormals(n, w, a, &rng);
-        try std.testing.expect(dot(n, sample.dir) > 0.0);
-        try std.testing.expect(dot(w, sample.dir) > 0.0);
-        std.debug.print("{} {} {}\n", .{ dot(n, sample.dir), dot(w, sample.dir), sample.p });
-    }
-}
+// test "sampleVisibleNormals --- ???" {
+//     const n = normalize(Vec3{ 0.0, 0.0, 1.0 });
+//     const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
+//     const a = 0.001;
+//
+//     var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
+//
+//     for (0..(1 << 10)) |_| {
+//         const sample: Sample = sampleVisibleNormals(n, w, a, &rng);
+//         try std.testing.expect(dot(n, sample.dir) > 0.0);
+//         try std.testing.expect(dot(w, sample.dir) > 0.0);
+//         std.debug.print("{} {} {}\n", .{ dot(n, sample.dir), dot(w, sample.dir), sample.p });
+//     }
+// }

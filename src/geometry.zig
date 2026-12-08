@@ -15,7 +15,7 @@ pub const GeometryType = union(enum) {
     mesh: mesh.Mesh,
 };
 
-pub const Material = enum { diffuse, specular };
+pub const Material = enum { diffuse, specular, rough };
 
 pub const Object = struct {
     geom: GeometryType = undefined,
