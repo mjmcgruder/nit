@@ -181,3 +181,73 @@ test "sampleSpecularBRDF --- equal dot product" {
     const r: Vec3 = sampleSpecularBRDF(n, w).dir;
     try std.testing.expectApproxEqRel(dot(n, w), dot(n, r), 4.0 * math.eps);
 }
+
+/// Isotropic Trowbridge-Reitz microfacet normal distribution function.
+fn D(wm: Vec3, a: f32) f32 {
+    const costh: f32 = wm[2];
+    const cos2t: f32 = costh * costh;
+    const cos4t: f32 = cos2t * cos2t;
+    const sin2t: f32 = 1.0 - cos2t;
+    const tan2t: f32 = sin2t / cos2t;
+    const inva2: f32 = 1.0 / (a * a);
+    const inpar: f32 = 1.0 + tan2t * (cos2t * inva2 + sin2t * inva2);
+    return 1.0 / (std.math.pi * a * a * cos4t * inpar * inpar);
+}
+
+fn L(w: Vec3, a: f32) f32 {
+    const costh: f32 = w[2];
+    const cos2t: f32 = costh * costh;
+    const sin2t: f32 = 1.0 - cos2t;
+    const tan2t: f32 = sin2t / cos2t;
+    return 0.5 * (@sqrt(1.0 + a * a * tan2t) - 1.0);
+}
+
+fn G1(w: Vec3, a: f32) f32 {
+    return 1.0 / (1.0 + L(w, a));
+}
+
+fn visibleNormalDistribution(w: Vec3, wm: Vec3, a: f32) f32 {
+    const costh = w[2];
+    return (G1(w, a) / costh) * D(wm, a) * @max(0.0, dot(w, wm));
+}
+
+/// gw points in the direction from which the point is being viewed
+fn sampleVisibleNormals(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sample {
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    const l0, const l1, const l2 = buildCoordinateAxes(gn);
+    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+    const hw: Vec3 = normalize(Vec3{ a * lw[0], a * lw[1], lw[2] });
+    const t0: Vec3 = if (hw[2] < (1.0 - 100.0 * math.eps)) normalize(cross(math.unit_z, hw)) else math.unit_x;
+    const t1: Vec3 = cross(hw, t0);
+    const tx, const ty = sample_truncated_hemisphere: {
+        const sx, var sy = sampleDisc(rng);
+        const hh = @sqrt(@max(1.0 - sx * sx, 0.0));
+        const ct = hw[2];
+        sy *= 0.5 * (1.0 + ct);
+        sy += 0.5 * hh * (1.0 - ct);
+        break :sample_truncated_hemisphere .{ sx, sy };
+    };
+    const tz: f32 = @sqrt(@max(1.0 - tx * tx - ty * ty, 0.0));
+    const hs: Vec3 = mul(t0, tx) + mul(t1, ty) + mul(hw, tz);
+    const ls: Vec3 = normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
+    return .{
+        .dir = mul(l0, ls[0]) + mul(l1, ls[1]) + mul(l2, ls[2]),
+        .p = visibleNormalDistribution(lw, ls, a),
+    };
+}
+
+test "sampleVisibleNormals --- ???" {
+    const n = normalize(Vec3{ 0.0, 0.0, 1.0 });
+    const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
+    const a = 0.001;
+
+    var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
+
+    for (0..(1 << 10)) |_| {
+        const sample: Sample = sampleVisibleNormals(n, w, a, &rng);
+        try std.testing.expect(dot(n, sample.dir) > 0.0);
+        try std.testing.expect(dot(w, sample.dir) > 0.0);
+        std.debug.print("{} {} {}\n", .{ dot(n, sample.dir), dot(w, sample.dir), sample.p });
+    }
+}
