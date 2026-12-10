@@ -74,7 +74,7 @@ fn printRenderProgress(
             .{
                 @as(f32, @floatFromInt(finished_pixels)) / @as(f32, @floatFromInt(total_pixels)) * 100.0,
                 misc.duration(render_start_time, current_time),
-                precision
+                precision,
             },
         );
     }

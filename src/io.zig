@@ -387,14 +387,11 @@ pub fn readASCIISTL(
 test "readInput --- runs" {
     const io = std.testing.io;
 
-    var stdout_w = std.Io.File.stdout().writer(io, &.{});
-    const stdout = &stdout_w.interface;
-
     var alloc_main_instance = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer alloc_main_instance.deinit();
     const alloc_main: std.mem.Allocator = alloc_main_instance.allocator();
 
-    const settings, const scene = try readInput("src/test_data/input.txt", alloc_main, io, stdout);
+    const settings, const scene = try readInput("src/test_data/input.txt", alloc_main, io);
 
     try std.testing.expectEqual(settings.renderer, rend.Renderers.depth);
     try std.testing.expectEqual(settings.thread_count, 8);
@@ -406,29 +403,29 @@ test "readInput --- runs" {
     try std.testing.expectEqual(settings.up_vector, @as(Vec3, .{ 0.0, 1.0, 0.0 }));
     try std.testing.expectEqual(settings.field_of_view, 90.0);
 
-    try std.testing.expectEqual(scene[0].geom.sphere.r, 0.1);
-    try std.testing.expectEqual(scene[0].trfm, @as(math.Mat4, .{
+    try std.testing.expectEqual(scene.objects[1].geom.sphere.r, 0.1);
+    try std.testing.expectEqual(scene.objects[1].trfm, @as(math.Mat4, .{
         .{ 0.8, 0.0, 0.0, 0.0 },
         .{ 0.0, 0.8, 0.0, 0.0 },
         .{ 0.0, 0.0, 0.8, -1.0 },
         .{ 0.0, 0.0, 0.0, 1.0 },
     }));
-    try std.testing.expectEqual(scene[0].refl, @as(Vec3, .{ 1.0, 1.0, 1.0 }));
-    try std.testing.expectEqual(scene[0].emit, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
-    try std.testing.expectEqual(scene[0].mtrl, geom.Material.specular);
+    try std.testing.expectEqual(scene.objects[1].refl, @as(Vec3, .{ 1.0, 1.0, 1.0 }));
+    try std.testing.expectEqual(scene.objects[1].emit, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
+    try std.testing.expectEqual(scene.objects[1].mtrl, geom.Material.specular);
 
-    try std.testing.expectEqual(scene[1].geom.box.size(), @as(Vec3, .{ 1.0, 1.0, 1.0 }));
-    try std.testing.expectEqual(scene[1].trfm, @as(math.Mat4, .{
+    try std.testing.expectEqual(scene.objects[0].geom.box.size(), @as(Vec3, .{ 1.0, 1.0, 1.0 }));
+    try std.testing.expectEqual(scene.objects[0].trfm, @as(math.Mat4, .{
         .{ 0.08047379, -0.031061722, 0.050587934, 0 },
         .{ 0.050587934, 0.08047379, -0.031061722, 0 },
         .{ -0.031061722, 0.050587934, 0.08047379, 1 },
         .{ 0, 0, 0, 1 },
     }));
-    try std.testing.expectEqual(scene[1].refl, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
-    try std.testing.expectEqual(scene[1].emit, @as(Vec3, .{ 12.0, 12.0, 12.0 }));
-    try std.testing.expectEqual(scene[1].mtrl, geom.Material.diffuse);
+    try std.testing.expectEqual(scene.objects[0].refl, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
+    try std.testing.expectEqual(scene.objects[0].emit, @as(Vec3, .{ 12.0, 12.0, 12.0 }));
+    try std.testing.expectEqual(scene.objects[0].mtrl, geom.Material.diffuse);
 
-    const mesh: geom_mesh.Mesh = scene[2].geom.mesh;
+    const mesh: geom_mesh.Mesh = scene.objects[2].geom.mesh;
 
     try std.testing.expectEqual(@as(Vec3c, .{ 0.0, 0.0, 0.0 }), mesh.vrt[mesh.ind[0]]);
     try std.testing.expectEqual(@as(Vec3c, .{ 0.0, 0.0, 1.0 }), mesh.vrt[mesh.ind[1]]);
@@ -446,13 +443,13 @@ test "readInput --- runs" {
     try std.testing.expectEqual(@as(Vec3c, .{ 0.0, 0.0, 1.0 }), mesh.vrt[mesh.ind[10]]);
     try std.testing.expectEqual(@as(Vec3c, .{ 0.0, 1.0, 0.0 }), mesh.vrt[mesh.ind[11]]);
 
-    try std.testing.expectEqual(scene[2].trfm, @as(math.Mat4, .{
+    try std.testing.expectEqual(scene.objects[2].trfm, @as(math.Mat4, .{
         .{ 1.0, 0.0, 0.0, 0.0 },
         .{ 0.0, 1.0, 0.0, 0.0 },
         .{ 0.0, 0.0, 1.0, 0.0 },
         .{ 0.0, 0.0, 0.0, 1.0 },
     }));
-    try std.testing.expectEqual(scene[2].refl, @as(Vec3, .{ 1.0, 1.0, 1.0 }));
-    try std.testing.expectEqual(scene[2].emit, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
-    try std.testing.expectEqual(scene[2].mtrl, geom.Material.diffuse);
+    try std.testing.expectEqual(scene.objects[2].refl, @as(Vec3, .{ 1.0, 1.0, 1.0 }));
+    try std.testing.expectEqual(scene.objects[2].emit, @as(Vec3, .{ 0.0, 0.0, 0.0 }));
+    try std.testing.expectEqual(scene.objects[2].mtrl, geom.Material.diffuse);
 }
