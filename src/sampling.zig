@@ -216,7 +216,7 @@ fn visibleNormalDistribution(w: Vec3, wm: Vec3, a: f32) f32 {
 }
 
 /// gw points in the direction from which the point is being viewed
-pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sample {
+pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
     assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
     assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
@@ -236,6 +236,7 @@ pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) Sam
     const hs: Vec3 = mul(t0, tx) + mul(t1, ty) + mul(hw, tz);
     const ls: Vec3 = normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
     const lr = normalize(sub(mul(2.0, mul(dot(ls, lw), ls)), lw)); // TODO: is normalization necessary?
+    if (lr[2] <= 0.0) return null;
     return .{
         .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
         .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),

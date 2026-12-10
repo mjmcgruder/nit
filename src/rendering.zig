@@ -145,7 +145,7 @@ pub fn render(
                 const sample: samp.Sample = switch (intersect.mtrl) {
                     geom.Material.diffuse => samp.sampleLambertianBRDF(norm, rng),
                     geom.Material.specular => samp.sampleSpecularBRDF(norm, mul(oppr.d, -1.0)),
-                    geom.Material.rough => samp.sampleRoughReflection(norm, mul(oppr.d, -1.0), alpha, rng),
+                    geom.Material.rough => samp.sampleRoughReflection(norm, mul(oppr.d, -1.0), alpha, rng) orelse break :bounce_loop,
                 };
                 const oppi = prim.Ray{
                     .o = add(add(oppr.o, mul(oppr.d, intersect.geom.t)), mul(norm, bump)),
