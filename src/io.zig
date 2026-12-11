@@ -109,7 +109,7 @@ const settings_map = std.StaticStringMap(SettingsEnum).initComptime(.{
     .{ "renderer", .renderer },
 });
 
-const ObjectSettingsEnum = enum { geometry, scale, rotate, translate, reflectance, emittance, material };
+const ObjectSettingsEnum = enum { geometry, scale, rotate, translate, reflectance, emittance, material, alpha };
 const object_map = std.StaticStringMap(ObjectSettingsEnum).initComptime(.{
     .{ "geom", .geometry },
     .{ "scale", .scale },
@@ -118,6 +118,7 @@ const object_map = std.StaticStringMap(ObjectSettingsEnum).initComptime(.{
     .{ "refl", .reflectance },
     .{ "emit", .emittance },
     .{ "mtrl", .material },
+    .{ "alpha", .alpha },
 });
 
 const geometry_type_map = std.StaticStringMap(std.meta.Tag(geom.GeometryType)).initComptime(.{
@@ -274,6 +275,7 @@ pub fn readInput(
                         .reflectance => object.refl = try parseVec3(val),
                         .emittance => object.emit = try parseVec3(val),
                         .material => object.mtrl = try parseEnum(geom.Material, val),
+                        .alpha => object.alph = math.clamp(try std.fmt.parseFloat(f32, val), 0.0, 1.0),
                     }
 
                     object.trfm = math.matmul4(transform, object.trfm);

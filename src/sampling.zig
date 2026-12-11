@@ -127,16 +127,21 @@ pub fn sampleLights(
     return .{ all_light_sample, light };
 }
 
+inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
+    const r: f32 = @sqrt(rng.float32());
+    const t: f32 = 2.0 * std.math.pi * rng.float32();
+    const x: f32 = r * @cos(t);
+    const y: f32 = r * @sin(t);
+    return .{ x, y };
+}
+
 /// Cosine-weighted hemisphere sampling using Malley's method... sortof.
 /// Really this function samples the light transport equation integrand assuming a Lambertian BRDF
 /// and constant incoming radiance.
 /// NOTE: The input normal vector MUST be normalized for correct results.
 pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Sample {
     assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
-    const r: f32 = @sqrt(rng.float32());
-    const t: f32 = 2.0 * std.math.pi * rng.float32();
-    const x: f32 = r * @cos(t);
-    const y: f32 = r * @sin(t);
+    const x, const y = sampleDisc(rng);
     const z: f32 = @sqrt(@max(1.0 - x * x - y * y, 0.0));
     const x_axis, const y_axis, const z_axis = buildCoordinateAxes(n);
     const d = normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
@@ -158,7 +163,7 @@ test "sampleLambertianBRDF --- is cosine weighted" {
 /// Computes specular reflection given a normal vector, and a vector "w" pointing toward the light
 /// source (this is the opposite of the light's travel direction).
 pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Sample {
-    return .{ .dir = normalize(sub(mul(2.0, mul(dot(n, w), n)), w)), .p = 1.0 };
+    return .{ .dir = prim.reflect(w, n), .p = 1.0 };
 }
 
 test "sampleSpecularBRDF --- correct direction" {
@@ -175,4 +180,95 @@ test "sampleSpecularBRDF --- equal dot product" {
     const w: Vec3 = normalize(.{ 3.0, 2.0, 1.0 });
     const r: Vec3 = sampleSpecularBRDF(n, w).dir;
     try std.testing.expectApproxEqRel(dot(n, w), dot(n, r), 4.0 * math.eps);
+}
+
+/// Isotropic Trowbridge-Reitz microfacet normal distribution function.
+pub fn D(wm: Vec3, a: f32) f32 {
+    const costh: f32 = wm[2];
+    const cos2t: f32 = costh * costh;
+    const cos4t: f32 = cos2t * cos2t;
+    const sin2t: f32 = 1.0 - cos2t;
+    const tan2t: f32 = sin2t / cos2t;
+    const inva2: f32 = 1.0 / (a * a);
+    const inpar: f32 = 1.0 + tan2t * (cos2t * inva2 + sin2t * inva2);
+    return 1.0 / (std.math.pi * a * a * cos4t * inpar * inpar);
+}
+
+fn L(w: Vec3, a: f32) f32 {
+    const costh: f32 = w[2];
+    const cos2t: f32 = costh * costh;
+    const sin2t: f32 = 1.0 - cos2t;
+    const tan2t: f32 = sin2t / cos2t;
+    return 0.5 * (@sqrt(1.0 + a * a * tan2t) - 1.0);
+}
+
+/// Isotropic Trowbridge-Reitz masking function.
+fn G1(w: Vec3, a: f32) f32 {
+    return 1.0 / (1.0 + L(w, a));
+}
+
+/// Isotropic Trowbridge-Reitz masking/shadowing function.
+pub fn G(wi: Vec3, wo: Vec3, a: f32) f32 {
+    return 1.0 / (1.0 + L(wi, a) + L(wo, a));
+}
+
+/// Rough surface visible normal distribution described in Physically Based Rendering 4th ed.
+/// section 9.6.4.
+fn visibleNormalDistribution(w: Vec3, wm: Vec3, a: f32) f32 {
+    const costh = w[2];
+    return (G1(w, a) / costh) * D(wm, a) * @max(0.0, dot(w, wm));
+}
+
+/// Rough surface visible normal sampling technique described in Physically Based Rendering 4th ed.
+/// section 9.6.4. The calculation is performed in a local reflection coordinate system.
+fn sampleVisibleNormalDistribution(lw: Vec3, a: f32, rng: *rand.PCGHash) Vec3 {
+    const hw: Vec3 = normalize(Vec3{ a * lw[0], a * lw[1], lw[2] });
+    const t0: Vec3 = if (hw[2] < (1.0 - 100.0 * math.eps)) normalize(cross(math.unit_z, hw)) else math.unit_x;
+    const t1: Vec3 = cross(hw, t0);
+    const tx, const ty = sample_truncated_hemisphere: {
+        const sx, var sy = sampleDisc(rng);
+        const hh = @sqrt(@max(1.0 - sx * sx, 0.0));
+        const ct = hw[2];
+        sy *= 0.5 * (1.0 + ct);
+        sy += 0.5 * hh * (1.0 - ct);
+        break :sample_truncated_hemisphere .{ sx, sy };
+    };
+    const tz: f32 = @sqrt(@max(1.0 - tx * tx - ty * ty, 0.0));
+    const hs: Vec3 = mul(t0, tx) + mul(t1, ty) + mul(hw, tz);
+    return normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
+}
+
+test "sampleVisibleNormalDistribution --- produces plausible samples" {
+    var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
+
+    const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
+    const alphas = [_]f32{ 1.0, 0.5, 0.1 };
+
+    for (alphas) |a| {
+        for (0..(1 << 10)) |_| {
+            const sample: Vec3 = sampleVisibleNormalDistribution(w, a, &rng);
+            try std.testing.expect(sample[2] > 0.0);
+            try std.testing.expect(dot(w, sample) > 0.0);
+        }
+    }
+
+    const sample: Vec3 = sampleVisibleNormalDistribution(w, 0.001, &rng);
+    try std.testing.expect(sample[2] > 0.99999);
+}
+
+/// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution. This function and
+/// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
+/// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
+pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    const l0, const l1, const l2 = buildCoordinateAxes(gn);
+    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+    const ls: Vec3 = sampleVisibleNormalDistribution(lw, a, rng);
+    const lr: Vec3 = prim.reflect(lw, ls);
+    if (lr[2] <= 0.0) return null;
+    return .{
+        .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
+        .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
+    };
 }

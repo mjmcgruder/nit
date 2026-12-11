@@ -34,12 +34,23 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
     return switch (surf.mtrl) {
         geom.Material.diffuse => mul(surf.refl, 1.0 / std.math.pi),
         geom.Material.specular => specular_brdf: {
-            const expected_refl = normalize(sub(mul(2.0, mul(dot(n, wi), n)), wi));
+            const expected_refl: Vec3 = prim.reflect(wi, n);
             if (@abs(1.0 - dot(expected_refl, wr)) < 16.0 * math.eps) {
                 break :specular_brdf mul(surf.refl, math.sdiv(1.0, dot(wi, n)));
             } else {
                 break :specular_brdf @splat(0.0);
             }
+        },
+        geom.Material.rough => torrance_sparrow_brdf: {
+            const l0, const l1, const l2 = samp.buildCoordinateAxes(n);
+            const lwi: Vec3 = .{ dot(wi, l0), dot(wi, l1), dot(wi, l2) };
+            const lwr: Vec3 = .{ dot(wr, l0), dot(wr, l1), dot(wr, l2) };
+            const sum: Vec3 = lwi + lwr;
+            const lwm: Vec3 = div(sum, math.mag(sum));
+            break :torrance_sparrow_brdf div(
+                mul(mul(samp.D(lwm, surf.alph), surf.refl), samp.G(lwi, lwr, surf.alph)),
+                (4.0 * lwi[2] * lwr[2]),
+            );
         },
     };
 }
@@ -133,6 +144,7 @@ pub fn render(
                 const sample: samp.Sample = switch (intersect.mtrl) {
                     geom.Material.diffuse => samp.sampleLambertianBRDF(norm, rng),
                     geom.Material.specular => samp.sampleSpecularBRDF(norm, mul(oppr.d, -1.0)),
+                    geom.Material.rough => samp.sampleTorranceSparrowBRDF(norm, mul(oppr.d, -1.0), intersect.alph, rng) orelse break :bounce_loop,
                 };
                 const oppi = prim.Ray{
                     .o = add(add(oppr.o, mul(oppr.d, intersect.geom.t)), mul(norm, bump)),

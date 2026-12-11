@@ -7,12 +7,15 @@ const sub = math.sub;
 const mul = math.mul;
 const div = math.div;
 const dot = math.dot;
+const mag = math.mag;
 const Vec3 = math.Vec3;
 const sdiv = math.sdiv;
 const sign = math.sign;
 const step = math.step;
 const cross = math.cross;
 const normalize = math.normalize;
+
+const assert = std.debug.assert;
 
 pub const Ray = struct {
     o: Vec3 = @splat(0.0),
@@ -269,4 +272,10 @@ test "intersectRayTriangle behind ray origin" {
         .d = .{ 1.0, 1.0, 1.0 },
     };
     try std.testing.expectEqual(null, intersectRayTriangle(ray, test_tri_tilt));
+}
+
+pub fn reflect(w: Vec3, n: Vec3) Vec3 {
+    assert(std.math.approxEqRel(f32, mag(w), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    return sub(mul(2.0, mul(dot(n, w), n)), w);
 }

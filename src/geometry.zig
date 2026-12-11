@@ -15,7 +15,7 @@ pub const GeometryType = union(enum) {
     mesh: mesh.Mesh,
 };
 
-pub const Material = enum { diffuse, specular };
+pub const Material = enum { diffuse, specular, rough };
 
 pub const Object = struct {
     geom: GeometryType = undefined,
@@ -24,6 +24,7 @@ pub const Object = struct {
     refl: math.Vec3 = .{ 1.0, 1.0, 1.0 },
     emit: math.Vec3 = .{ 0.0, 0.0, 0.0 },
     mtrl: Material = Material.diffuse,
+    alph: f32 = 0.5,
 };
 
 pub const Scene = struct {
@@ -36,6 +37,7 @@ pub const IntersectResult = struct {
     refl: math.Vec3 = .{ 0.0, 0.0, 0.0 },
     emit: math.Vec3 = .{ 0.0, 0.0, 0.0 },
     mtrl: Material = Material.diffuse,
+    alph: f32 = 0.5, // TODO: Object and IntersectResult surface information is common, abstract
 };
 
 fn intersectRayObject(wray: prim.Ray, obj: Object) ?IntersectResult {
@@ -59,6 +61,7 @@ fn intersectRayObject(wray: prim.Ray, obj: Object) ?IntersectResult {
             .refl = obj.refl,
             .emit = obj.emit,
             .mtrl = obj.mtrl,
+            .alph = obj.alph,
         };
     } else {
         return null;
