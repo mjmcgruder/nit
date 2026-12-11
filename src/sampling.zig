@@ -163,7 +163,7 @@ test "sampleLambertianBRDF --- is cosine weighted" {
 /// Computes specular reflection given a normal vector, and a vector "w" pointing toward the light
 /// source (this is the opposite of the light's travel direction).
 pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Sample {
-    return .{ .dir = normalize(sub(mul(2.0, mul(dot(n, w), n)), w)), .p = 1.0 };
+    return .{ .dir = prim.reflect(w, n), .p = 1.0 };
 }
 
 test "sampleSpecularBRDF --- correct direction" {
@@ -215,12 +215,7 @@ fn visibleNormalDistribution(w: Vec3, wm: Vec3, a: f32) f32 {
     return (G1(w, a) / costh) * D(wm, a) * @max(0.0, dot(w, wm));
 }
 
-/// gw points in the direction from which the point is being viewed
-pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
-    const l0, const l1, const l2 = buildCoordinateAxes(gn);
-    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+fn sampleVisibleNormals(lw: Vec3, a: f32, rng: *rand.PCGHash) Vec3 {
     const hw: Vec3 = normalize(Vec3{ a * lw[0], a * lw[1], lw[2] });
     const t0: Vec3 = if (hw[2] < (1.0 - 100.0 * math.eps)) normalize(cross(math.unit_z, hw)) else math.unit_x;
     const t1: Vec3 = cross(hw, t0);
@@ -234,26 +229,38 @@ pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sa
     };
     const tz: f32 = @sqrt(@max(1.0 - tx * tx - ty * ty, 0.0));
     const hs: Vec3 = mul(t0, tx) + mul(t1, ty) + mul(hw, tz);
-    const ls: Vec3 = normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
-    const lr = normalize(sub(mul(2.0, mul(dot(ls, lw), ls)), lw)); // TODO: is normalization necessary?
+    return normalize(Vec3{ a * hs[0], a * hs[1], hs[2] });
+}
+
+test "sampleVisibleNormals --- produces plausible samples" {
+    var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
+
+    const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
+    const alphas = [_]f32{ 1.0, 0.5, 0.1 };
+
+    for (alphas) |a| {
+        for (0..(1 << 10)) |_| {
+            const sample: Vec3 = sampleVisibleNormals(w, a, &rng);
+            try std.testing.expect(sample[2] > 0.0);
+            try std.testing.expect(dot(w, sample) > 0.0);
+        }
+    }
+
+    const sample: Vec3 = sampleVisibleNormals(w, 0.001, &rng);
+    try std.testing.expect(sample[2] > 0.99999);
+}
+
+/// gw points in the direction from which the point is being viewed
+pub fn sampleRoughReflection(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    const l0, const l1, const l2 = buildCoordinateAxes(gn);
+    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+    const ls: Vec3 = sampleVisibleNormals(lw, a, rng);
+    const lr: Vec3 = prim.reflect(lw, ls);
     if (lr[2] <= 0.0) return null;
     return .{
         .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
         .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
     };
 }
-
-// test "sampleVisibleNormals --- ???" {
-//     const n = normalize(Vec3{ 0.0, 0.0, 1.0 });
-//     const w = normalize(Vec3{ 1.0, 1.0, 1.0 });
-//     const a = 0.001;
-//
-//     var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
-//
-//     for (0..(1 << 10)) |_| {
-//         const sample: Sample = sampleVisibleNormals(n, w, a, &rng);
-//         try std.testing.expect(dot(n, sample.dir) > 0.0);
-//         try std.testing.expect(dot(w, sample.dir) > 0.0);
-//         std.debug.print("{} {} {}\n", .{ dot(n, sample.dir), dot(w, sample.dir), sample.p });
-//     }
-// }

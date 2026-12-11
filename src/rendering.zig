@@ -34,7 +34,7 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
     return switch (surf.mtrl) {
         geom.Material.diffuse => mul(surf.refl, 1.0 / std.math.pi),
         geom.Material.specular => specular_brdf: {
-            const expected_refl = normalize(sub(mul(2.0, mul(dot(n, wi), n)), wi));
+            const expected_refl: Vec3 = prim.reflect(wi, n);
             if (@abs(1.0 - dot(expected_refl, wr)) < 16.0 * math.eps) {
                 break :specular_brdf mul(surf.refl, math.sdiv(1.0, dot(wi, n)));
             } else {
