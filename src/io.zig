@@ -275,7 +275,7 @@ pub fn readInput(
                         .reflectance => object.refl = try parseVec3(val),
                         .emittance => object.emit = try parseVec3(val),
                         .material => object.mtrl = try parseEnum(geom.Material, val),
-                        .alpha => object.alph = try std.fmt.parseFloat(f32, val),
+                        .alpha => object.alph = math.clamp(try std.fmt.parseFloat(f32, val), 0.0, 1.0),
                     }
 
                     object.trfm = math.matmul4(transform, object.trfm);
