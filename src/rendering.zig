@@ -22,6 +22,7 @@ pub const Renderers = enum {
 
 const bump = 1.0e-5;
 const zero: Vec3 = @splat(0.0);
+const miss: geom.IntersectResult = .{ .emit = @splat(0.0) };
 
 pub fn renderDepth(camera_ray: prim.Ray, scene: geom.Scene) Vec3 {
     const far = geom.IntersectResult{ .geom = .{ .t = std.math.floatMax(f32) } };
@@ -55,40 +56,10 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
     };
 }
 
-fn estimateReflectedRadiance(incoming: Vec3, wi: Vec3, wr: Vec3, surf: geom.IntersectResult, prob: f32) Vec3 {
+fn reflectanceIntegrand(wi: Vec3, wr: Vec3, li: Vec3, surf: geom.IntersectResult) Vec3 {
     const brdf: Vec3 = computeBRDF(wi, wr, surf);
     const coth: f32 = dot(wi, surf.geom.norm);
-    const f = mul(brdf, mul(incoming, coth));
-    return mul(f, math.sdiv(1.0, prob));
-}
-
-/// NOTE: This visibility operator assumes you're not sampling the back side of lights. If you are,
-/// the sample probability density of the sample will be off by a factor of two(ish).
-fn checkVisibility(light: geom.Object, scene: geom.Scene, p: Vec3, n: Vec3, wi: Vec3) bool {
-    if (dot(wi, n) <= 0.0) return false;
-    const ray = prim.Ray{ .o = p, .d = wi };
-    const res_light = geom.intersectScene(ray, .{ .objects = &.{light} }) orelse return false;
-    const res_scene = geom.intersectScene(ray, scene) orelse return false;
-    if (res_light.geom.t == res_scene.geom.t) return true else return false;
-}
-
-fn estimateRadianceFromLights(
-    scene: geom.Scene,
-    surf: geom.IntersectResult,
-    orig: Vec3,
-    wr: Vec3,
-    rng: *rand.PCGHash,
-) Vec3 {
-    const sample, const emit = if (surf.mtrl == geom.Material.specular) blk: {
-        const sample = samp.sampleSpecularBRDF(surf.geom.norm, wr);
-        const light = geom.intersectScene(.{ .o = orig, .d = sample.dir }, scene) orelse return zero;
-        break :blk .{ sample, light.emit };
-    } else blk: {
-        const sample, const light: geom.Object = samp.sampleLights(orig, scene, rng) orelse return zero;
-        if (!checkVisibility(light, scene, orig, surf.geom.norm, sample.dir)) return zero;
-        break :blk .{ sample, light.emit };
-    };
-    return estimateReflectedRadiance(emit, sample.dir, wr, surf, sample.p);
+    return brdf * mul(li, coth);
 }
 
 pub fn renderDirectLighting(
@@ -106,7 +77,12 @@ pub fn renderDirectLighting(
     var sum: Vec3 = @splat(0.0);
     for (0..num_samples) |_| {
         const wr: Vec3 = mul(-1.0, camera_ray.d);
-        const estimate: Vec3 = estimateRadianceFromLights(scene, surf, orig, wr, rng);
+        const sample = if (surf.mtrl == geom.Material.specular)
+            samp.sampleSpecularBRDF(surf.geom.norm, wr)
+        else
+            samp.sampleLights(orig, scene, rng);
+        const emit = (geom.intersectScene(.{ .o = orig, .d = sample.dir }, scene) orelse miss).emit;
+        const estimate: Vec3 = div(reflectanceIntegrand(sample.dir, wr, emit, surf), sample.p);
         sum = add(sum, estimate);
     }
 
@@ -171,14 +147,24 @@ pub fn render(
         var incoming: Vec3 = .{ 0.0, 0.0, 0.0 }; // start black
         while (stack_i > 0) {
             stack_i -= 1;
+
             const node: BounceNode = bounce_stack[stack_i];
             const wr: Vec3 = mul(node.oppr.d, -1.0);
 
-            const estimate_indirect: Vec3 =
-                estimateReflectedRadiance(incoming, node.oppi.d, wr, node.surf, node.prob);
+            const estimate_indirect: Vec3 = blk: {
+                const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
+                break :blk div(f, node.prob);
+            };
 
-            const estimate_direct: Vec3 =
-                estimateRadianceFromLights(scene, node.surf, node.oppi.o, wr, rng);
+            const estimate_direct: Vec3 = blk: {
+                const sample = if (node.surf.mtrl == geom.Material.specular)
+                    samp.sampleSpecularBRDF(node.surf.geom.norm, wr)
+                else
+                    samp.sampleLights(node.oppi.o, scene, rng);
+                const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample.dir }, scene) orelse miss).emit;
+                const f: Vec3 = reflectanceIntegrand(sample.dir, wr, emit, node.surf);
+                break :blk div(f, sample.p);
+            };
 
             incoming = add(estimate_direct, estimate_indirect);
             if (stack_i == 0) {

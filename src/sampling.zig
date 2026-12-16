@@ -108,15 +108,15 @@ pub fn sampleLights(
     p: Vec3,
     scene: geom.Scene,
     rng: *rand.PCGHash,
-) ?struct { Sample, geom.Object } {
+) Sample {
     const light: geom.Object = scene.objects[@mod(rng.uint32(), @as(u32, @intCast(scene.num_lights)))];
     const mPosition = math.transformPos(p, light.itfm);
 
     const one_light_sample: Sample = switch (light.geom) {
         .sphere => |sphere| sampleSphereLight(mPosition, sphere, rng),
-        .mesh => null,
-        .box => null,
-    } orelse return null;
+        .mesh => unreachable,
+        .box => unreachable,
+    };
 
     const all_light_sample = Sample{
         .dir = math.transformDir(one_light_sample.dir, light.trfm),
@@ -124,7 +124,7 @@ pub fn sampleLights(
     };
     assert(std.math.approxEqAbs(f32, math.mag(all_light_sample.dir), 1.0, 4.0 * math.eps));
 
-    return .{ all_light_sample, light };
+    return all_light_sample;
 }
 
 inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
