@@ -10,6 +10,7 @@ const sub = math.sub;
 const mul = math.mul;
 const dot = math.dot;
 const mag = math.mag;
+const div = math.div;
 const Vec3 = math.Vec3;
 const cross = math.cross;
 const normalize = math.normalize;
@@ -67,6 +68,19 @@ pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Sample {
         .dir = add(add(mul(x, samp.dir[0]), mul(y, samp.dir[1])), mul(z, samp.dir[2])),
         .p = samp.p,
     };
+}
+
+/// For the sampling process of a single sphere light, finds the probability density of a given
+/// sample direction.
+///   This density is only non-zero when when the cosine of the angle subtended by the sphere from
+///   the perspective of the point is smaller than the cosine of the given direction (with respect
+///   to the vector between the sphere center and vantage point).
+pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    const ptoc: Vec3 = s.c - p;
+    const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
+    const cosd: f32 = dot(normalize(ptoc), d);
+    return if (cosd > coss) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
 }
 
 test "sampleSphereLight --- unit direction, bounded, no polar bias" {
@@ -127,6 +141,19 @@ pub fn sampleLights(
     return all_light_sample;
 }
 
+/// For the sampling process of multiple sphere lights above, computes the probability density of
+/// the given sample direction.
+///   This implementation sums probability densities over all light sources, I believe this should
+///   handle the case of multiple overlapping lights correctly.
+pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    var sum = 0.0;
+    for (scene.objects[0..scene.num_lights]) |light| {
+        sum += probSphereLight(d, p, light.geom.sphere);
+    }
+    return sum / @as(f32, @floatFromInt(scene.num_lights));
+}
+
 inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
     const r: f32 = @sqrt(rng.float32());
     const t: f32 = 2.0 * std.math.pi * rng.float32();
@@ -148,6 +175,13 @@ pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Sample {
     return .{ .dir = d, .p = dot(d, n) / std.math.pi };
 }
 
+/// Computes the probability density of a given direction under cosine-weighted hemisphere sampling.
+pub fn probLambertianBRDF(d: Vec3, n: Vec3) f32 {
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    return @max(dot(d, n) / std.math.pi, 0.0);
+}
+
 test "sampleLambertianBRDF --- is cosine weighted" {
     var rng = rand.PCGHash{ .state = @as(u32, @intCast(42)) };
     var nlo: usize = 0;
@@ -164,6 +198,18 @@ test "sampleLambertianBRDF --- is cosine weighted" {
 /// source (this is the opposite of the light's travel direction).
 pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Sample {
     return .{ .dir = prim.reflect(w, n), .p = 1.0 };
+}
+
+/// Computes the probability density of a given direction under a Dirac sampling... sortof.
+///   Really specular reflection is a Dirac function so the probability density should be infinite.
+///   This only works when input to a standard Monte Carlo estimator and the function being sampled
+///   is also Dirac (Dirac delas in numerator and denominator cancel).
+pub fn probSpecularBRDF(d: Vec3, n: Vec3, w: Vec3) f32 {
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(w), 1.0, 4.0 * math.eps));
+    const specular: Vec3 = prim.reflect(w, n);
+    return if (@abs(1.0 - dot(specular, d)) < 16.0 * math.eps) 1.0 else 0.0;
 }
 
 test "sampleSpecularBRDF --- correct direction" {
@@ -271,4 +317,15 @@ pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash)
         .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
         .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
     };
+}
+
+pub fn probTorranceSparrowBRDF(gd: Vec3, gn: Vec3, gw: Vec3, a: f32) f32 {
+    assert(std.math.approxEqRel(f32, mag(gd), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    const l0, const l1, const l2 = buildCoordinateAxes(gn);
+    const ld: Vec3 = .{ dot(gd, l0), dot(gd, l1), dot(gd, l2) };
+    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+    const lm: Vec3 = div(ld + lw, math.mag(ld + lw));
+    return math.sdiv(visibleNormalDistribution(lw, lm, a), (4.0 * dot(lm, lw)));
 }
