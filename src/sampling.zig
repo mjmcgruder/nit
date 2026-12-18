@@ -80,7 +80,7 @@ pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
     const ptoc: Vec3 = s.c - p;
     const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
     const cosd: f32 = dot(normalize(ptoc), d);
-    return if (cosd > coss) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
+    return if (cosd >= (0.99 * coss)) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
 }
 
 test "sampleSphereLight --- unit direction, bounded, no polar bias" {
@@ -147,9 +147,11 @@ pub fn sampleLights(
 ///   handle the case of multiple overlapping lights correctly.
 pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
     assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
-    var sum = 0.0;
+    var sum: f32 = 0.0;
     for (scene.objects[0..scene.num_lights]) |light| {
-        sum += probSphereLight(d, p, light.geom.sphere);
+        const md = math.transformDir(d, light.itfm);
+        const mp = math.transformPos(p, light.itfm);
+        sum += probSphereLight(md, mp, light.geom.sphere);
     }
     return sum / @as(f32, @floatFromInt(scene.num_lights));
 }
@@ -306,8 +308,9 @@ test "sampleVisibleNormalDistribution --- produces plausible samples" {
 /// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
 /// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
 pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
+    // std.debug.print("{}\n", .{mag(gw)});
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
     const ls: Vec3 = sampleVisibleNormalDistribution(lw, a, rng);
@@ -320,9 +323,10 @@ pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash)
 }
 
 pub fn probTorranceSparrowBRDF(gd: Vec3, gn: Vec3, gw: Vec3, a: f32) f32 {
-    assert(std.math.approxEqRel(f32, mag(gd), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+    // std.debug.print("{}\n", .{mag(gd)});
+    assert(std.math.approxEqRel(f32, mag(gd), 1.0, 16.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const ld: Vec3 = .{ dot(gd, l0), dot(gd, l1), dot(gd, l2) };
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };

@@ -56,6 +56,23 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
     };
 }
 
+fn sampleBRDF(wr: Vec3, surf: geom.IntersectResult, rng: *rand.PCGHash) ?samp.Sample {
+    return switch (surf.mtrl) {
+        geom.Material.diffuse => samp.sampleLambertianBRDF(surf.geom.norm, rng),
+        geom.Material.specular => samp.sampleSpecularBRDF(surf.geom.norm, wr),
+        geom.Material.rough => samp.sampleTorranceSparrowBRDF(surf.geom.norm, wr, surf.alph, rng) orelse
+            return null,
+    };
+}
+
+fn probBRDF(d: Vec3, wr: Vec3, surf: geom.IntersectResult) f32 {
+    return switch (surf.mtrl) {
+        geom.Material.diffuse => samp.probLambertianBRDF(d, surf.geom.norm),
+        geom.Material.specular => samp.probSpecularBRDF(d, surf.geom.norm, wr),
+        geom.Material.rough => samp.probTorranceSparrowBRDF(d, surf.geom.norm, wr, surf.alph),
+    };
+}
+
 fn reflectanceIntegrand(wi: Vec3, wr: Vec3, li: Vec3, surf: geom.IntersectResult) Vec3 {
     const brdf: Vec3 = computeBRDF(wi, wr, surf);
     const coth: f32 = dot(wi, surf.geom.norm);
@@ -116,14 +133,10 @@ pub fn render(
         var oppr: prim.Ray = .{ .o = camera_ray.o, .d = camera_ray.d };
         bounce_loop: while (stack_i < max_bounces) : (stack_i += 1) {
             if (geom.intersectScene(oppr, scene)) |intersect| {
-                const norm = intersect.geom.norm;
-                const sample: samp.Sample = switch (intersect.mtrl) {
-                    geom.Material.diffuse => samp.sampleLambertianBRDF(norm, rng),
-                    geom.Material.specular => samp.sampleSpecularBRDF(norm, mul(oppr.d, -1.0)),
-                    geom.Material.rough => samp.sampleTorranceSparrowBRDF(norm, mul(oppr.d, -1.0), intersect.alph, rng) orelse break :bounce_loop,
-                };
+                const sample: samp.Sample = sampleBRDF(mul(oppr.d, -1.0), intersect, rng) orelse
+                    break :bounce_loop;
                 const oppi = prim.Ray{
-                    .o = add(add(oppr.o, mul(oppr.d, intersect.geom.t)), mul(norm, bump)),
+                    .o = add(add(oppr.o, mul(oppr.d, intersect.geom.t)), mul(intersect.geom.norm, bump)),
                     .d = sample.dir,
                 };
                 bounce_stack[stack_i] = BounceNode{
@@ -153,7 +166,8 @@ pub fn render(
 
             const estimate_indirect: Vec3 = blk: {
                 const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
-                break :blk div(f, node.prob);
+                const p: f32 = probBRDF(node.oppi.d, wr, node.surf);
+                break :blk div(f, p);
             };
 
             const estimate_direct: Vec3 = blk: {
@@ -161,9 +175,13 @@ pub fn render(
                     samp.sampleSpecularBRDF(node.surf.geom.norm, wr)
                 else
                     samp.sampleLights(node.oppi.o, scene, rng);
+                const p = if (node.surf.mtrl == geom.Material.specular)
+                    samp.probSpecularBRDF(sample.dir, node.surf.geom.norm, wr)
+                else
+                    samp.probLights(sample.dir, node.oppi.o, scene);
                 const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample.dir }, scene) orelse miss).emit;
                 const f: Vec3 = reflectanceIntegrand(sample.dir, wr, emit, node.surf);
-                break :blk div(f, sample.p);
+                break :blk div(f, p);
             };
 
             incoming = add(estimate_direct, estimate_indirect);
