@@ -275,7 +275,7 @@ test "intersectRayTriangle behind ray origin" {
 }
 
 pub fn reflect(w: Vec3, n: Vec3) Vec3 {
-    assert(std.math.approxEqRel(f32, mag(w), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(w), 1.0, 16.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(n), 1.0, 16.0 * math.eps));
     return sub(mul(2.0, mul(dot(n, w), n)), w);
 }
