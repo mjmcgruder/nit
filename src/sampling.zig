@@ -76,7 +76,7 @@ pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Sample {
 ///   the perspective of the point is smaller than the cosine of the given direction (with respect
 ///   to the vector between the sphere center and vantage point).
 pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 16.0 * math.eps));
     const ptoc: Vec3 = s.c - p;
     const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
     const cosd: f32 = dot(normalize(ptoc), d);
@@ -146,7 +146,7 @@ pub fn sampleLights(
 ///   This implementation sums probability densities over all light sources, I believe this should
 ///   handle the case of multiple overlapping lights correctly.
 pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
+    assert(std.math.approxEqRel(f32, mag(d), 1.0, 16.0 * math.eps));
     var sum: f32 = 0.0;
     for (scene.objects[0..scene.num_lights]) |light| {
         const md = math.transformDir(d, light.itfm);

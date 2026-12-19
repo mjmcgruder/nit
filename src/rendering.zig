@@ -166,8 +166,9 @@ pub fn render(
 
             const estimate_indirect: Vec3 = blk: {
                 const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
-                const p: f32 = probBRDF(node.oppi.d, wr, node.surf);
-                break :blk div(f, p);
+                const pi: f32 = probBRDF(node.oppi.d, wr, node.surf);
+                const pd: f32 = samp.probLights(node.oppi.d, node.oppi.o, scene);
+                break :blk div(f, pi + pd);
             };
 
             const estimate_direct: Vec3 = blk: {
@@ -175,19 +176,18 @@ pub fn render(
                     samp.sampleSpecularBRDF(node.surf.geom.norm, wr)
                 else
                     samp.sampleLights(node.oppi.o, scene, rng);
-                const p = if (node.surf.mtrl == geom.Material.specular)
+                const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample.dir }, scene) orelse miss).emit;
+                const f: Vec3 = reflectanceIntegrand(sample.dir, wr, emit, node.surf);
+                const pd = if (node.surf.mtrl == geom.Material.specular)
                     samp.probSpecularBRDF(sample.dir, node.surf.geom.norm, wr)
                 else
                     samp.probLights(sample.dir, node.oppi.o, scene);
-                const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample.dir }, scene) orelse miss).emit;
-                const f: Vec3 = reflectanceIntegrand(sample.dir, wr, emit, node.surf);
-                break :blk div(f, p);
+                const pi = probBRDF(sample.dir, wr, node.surf);
+                break :blk div(f, pd + pi);
             };
 
-            incoming = add(estimate_direct, estimate_indirect);
-            if (stack_i == 0) {
-                incoming += node.surf.emit;
-            }
+            incoming = add(estimate_direct, estimate_indirect); // TODO: probably 0.5 here?
+            incoming += node.surf.emit;
         }
 
         // average sample color into pixel color
