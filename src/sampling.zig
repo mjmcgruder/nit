@@ -44,12 +44,7 @@ test "buildLocalCoordinateAxes --- is normalized" {
     try std.testing.expectApproxEqRel(1.0, mag(z), 4.0 * math.eps);
 }
 
-pub const Sample = struct {
-    dir: Vec3,
-    p: f32,
-};
-
-inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Sample {
+inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Vec3 {
     const tpi: f32 = comptime 2.0 * std.math.pi;
     const omc: f32 = 1.0 - cos_angle;
     const phi: f32 = tpi * rng.float32();
@@ -57,17 +52,14 @@ inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Sample {
     const sth: f32 = @sqrt(@max(1.0 - cth * cth, 0.0));
     const cph: f32 = @cos(phi);
     const sph: f32 = @sin(phi);
-    return .{ .dir = .{ sth * cph, sth * sph, cth }, .p = 1.0 / (tpi * omc) };
+    return .{ sth * cph, sth * sph, cth };
 }
 
-pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Sample {
+pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
     const ptoc: Vec3 = sub(s.c, p);
-    const samp: Sample = sampleCone(@sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0)), rng);
+    const samp: Vec3 = sampleCone(@sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0)), rng);
     const x, const y, const z = buildCoordinateAxes(normalize(ptoc));
-    return .{
-        .dir = add(add(mul(x, samp.dir[0]), mul(y, samp.dir[1])), mul(z, samp.dir[2])),
-        .p = samp.p,
-    };
+    return add(add(mul(x, samp[0]), mul(y, samp[1])), mul(z, samp[2]));
 }
 
 /// For the sampling process of a single sphere light, finds the probability density of a given
@@ -98,9 +90,9 @@ test "sampleSphereLight --- unit direction, bounded, no polar bias" {
     var nlo: usize = 0;
     var nhi: usize = 0;
     for (1..(1 << 10)) |_| {
-        const samp: Sample = sampleSphereLight(p, s, &rng);
-        try std.testing.expectApproxEqRel(1.0, mag(samp.dir), 4.0 * math.eps);
-        const cost: f32 = dot(cntr, samp.dir);
+        const samp: Vec3 = sampleSphereLight(p, s, &rng);
+        try std.testing.expectApproxEqRel(1.0, mag(samp), 4.0 * math.eps);
+        const cost: f32 = dot(cntr, samp);
         try std.testing.expect(cost > cost_max);
         if (cost < cost_cut) {
             nlo += 1;
@@ -122,23 +114,17 @@ pub fn sampleLights(
     p: Vec3,
     scene: geom.Scene,
     rng: *rand.PCGHash,
-) Sample {
+) Vec3 {
     const light: geom.Object = scene.objects[@mod(rng.uint32(), @as(u32, @intCast(scene.num_lights)))];
     const mPosition = math.transformPos(p, light.itfm);
 
-    const one_light_sample: Sample = switch (light.geom) {
+    const sample: Vec3 = switch (light.geom) {
         .sphere => |sphere| sampleSphereLight(mPosition, sphere, rng),
         .mesh => unreachable,
         .box => unreachable,
     };
 
-    const all_light_sample = Sample{
-        .dir = math.transformDir(one_light_sample.dir, light.trfm),
-        .p = one_light_sample.p / @as(f32, @floatFromInt(scene.num_lights)),
-    };
-    assert(std.math.approxEqAbs(f32, math.mag(all_light_sample.dir), 1.0, 4.0 * math.eps));
-
-    return all_light_sample;
+    return math.transformDir(sample, light.trfm);
 }
 
 /// For the sampling process of multiple sphere lights above, computes the probability density of
@@ -168,13 +154,12 @@ inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
 /// Really this function samples the light transport equation integrand assuming a Lambertian BRDF
 /// and constant incoming radiance.
 /// NOTE: The input normal vector MUST be normalized for correct results.
-pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Sample {
+pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
     assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
     const x, const y = sampleDisc(rng);
     const z: f32 = @sqrt(@max(1.0 - x * x - y * y, 0.0));
     const x_axis, const y_axis, const z_axis = buildCoordinateAxes(n);
-    const d = normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
-    return .{ .dir = d, .p = dot(d, n) / std.math.pi };
+    return normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
 }
 
 /// Computes the probability density of a given direction under cosine-weighted hemisphere sampling.
@@ -198,8 +183,8 @@ test "sampleLambertianBRDF --- is cosine weighted" {
 
 /// Computes specular reflection given a normal vector, and a vector "w" pointing toward the light
 /// source (this is the opposite of the light's travel direction).
-pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Sample {
-    return .{ .dir = prim.reflect(w, n), .p = 1.0 };
+pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Vec3 {
+    return prim.reflect(w, n);
 }
 
 /// Computes the probability density of a given direction under a Dirac sampling... sortof.
@@ -307,23 +292,18 @@ test "sampleVisibleNormalDistribution --- produces plausible samples" {
 /// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution. This function and
 /// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
 /// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
-pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
+pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Vec3 {
     assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
-    // std.debug.print("{}\n", .{mag(gw)});
     assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
     const ls: Vec3 = sampleVisibleNormalDistribution(lw, a, rng);
     const lr: Vec3 = prim.reflect(lw, ls);
     if (lr[2] <= 0.0) return null;
-    return .{
-        .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
-        .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
-    };
+    return mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]);
 }
 
 pub fn probTorranceSparrowBRDF(gd: Vec3, gn: Vec3, gw: Vec3, a: f32) f32 {
-    // std.debug.print("{}\n", .{mag(gd)});
     assert(std.math.approxEqRel(f32, mag(gd), 1.0, 16.0 * math.eps));
     assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
     assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
