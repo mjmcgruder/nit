@@ -15,12 +15,14 @@ const step = math.step;
 const cross = math.cross;
 const normalize = math.normalize;
 
-const assert = std.debug.assert;
-
 pub const Ray = struct {
     o: Vec3 = @splat(0.0),
     d: Vec3 = @splat(0.0),
 };
+
+pub inline fn assertNormalized(v: Vec3) void {
+    std.debug.assert(std.math.approxEqRel(f32, mag(v), 1.0, 16.0 * math.eps));
+}
 
 pub const Sphere = struct {
     c: Vec3 = @splat(0.0),
@@ -275,7 +277,7 @@ test "intersectRayTriangle behind ray origin" {
 }
 
 pub fn reflect(w: Vec3, n: Vec3) Vec3 {
-    assert(std.math.approxEqRel(f32, mag(w), 1.0, 16.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 16.0 * math.eps));
+    assertNormalized(w);
+    assertNormalized(n);
     return sub(mul(2.0, mul(dot(n, w), n)), w);
 }

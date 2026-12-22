@@ -15,13 +15,13 @@ const Vec3 = math.Vec3;
 const cross = math.cross;
 const normalize = math.normalize;
 
-const assert = std.debug.assert;
+const assertNormalized = prim.assertNormalized;
 
 /// Generates an arbitrary set of local coordinate axes such that the input normal vector is on the
 /// z-axis, all axes are normalized, and the coordinate system is right-handed.
 /// NOTE: The input normal vector MUST be normalized for correct results.
 pub fn buildCoordinateAxes(n: Vec3) struct { Vec3, Vec3, Vec3 } {
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assertNormalized(n);
     const z: Vec3 = n;
     const y: Vec3 = normalize(cross(z, if (@abs(z[0]) < 0.9) math.unit_x else math.unit_y));
     const x: Vec3 = cross(y, z);
@@ -68,7 +68,7 @@ pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
 ///   the perspective of the point is smaller than the cosine of the given direction (with respect
 ///   to the vector between the sphere center and vantage point).
 pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 16.0 * math.eps));
+    assertNormalized(d);
     const ptoc: Vec3 = s.c - p;
     const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
     const cosd: f32 = dot(normalize(ptoc), d);
@@ -132,7 +132,7 @@ pub fn sampleLights(
 ///   This implementation sums probability densities over all light sources, I believe this should
 ///   handle the case of multiple overlapping lights correctly.
 pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 16.0 * math.eps));
+    assertNormalized(d);
     var sum: f32 = 0.0;
     for (scene.objects[0..scene.num_lights]) |light| {
         const md = math.transformDir(d, light.itfm);
@@ -155,7 +155,7 @@ inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
 /// and constant incoming radiance.
 /// NOTE: The input normal vector MUST be normalized for correct results.
 pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assertNormalized(n);
     const x, const y = sampleDisc(rng);
     const z: f32 = @sqrt(@max(1.0 - x * x - y * y, 0.0));
     const x_axis, const y_axis, const z_axis = buildCoordinateAxes(n);
@@ -164,8 +164,8 @@ pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
 
 /// Computes the probability density of a given direction under cosine-weighted hemisphere sampling.
 pub fn probLambertianBRDF(d: Vec3, n: Vec3) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assertNormalized(d);
+    assertNormalized(n);
     return @max(dot(d, n) / std.math.pi, 0.0);
 }
 
@@ -192,9 +192,9 @@ pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Vec3 {
 ///   This only works when input to a standard Monte Carlo estimator and the function being sampled
 ///   is also Dirac (Dirac delas in numerator and denominator cancel).
 pub fn probSpecularBRDF(d: Vec3, n: Vec3, w: Vec3) f32 {
-    assert(std.math.approxEqRel(f32, mag(d), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(w), 1.0, 4.0 * math.eps));
+    assertNormalized(d);
+    assertNormalized(n);
+    assertNormalized(w);
     const specular: Vec3 = prim.reflect(w, n);
     return if (@abs(1.0 - dot(specular, d)) < 16.0 * math.eps) 1.0 else 0.0;
 }
@@ -293,8 +293,8 @@ test "sampleVisibleNormalDistribution --- produces plausible samples" {
 /// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
 /// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
 pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Vec3 {
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
+    assertNormalized(gn);
+    assertNormalized(gw);
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
     const ls: Vec3 = sampleVisibleNormalDistribution(lw, a, rng);
@@ -304,9 +304,9 @@ pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash)
 }
 
 pub fn probTorranceSparrowBRDF(gd: Vec3, gn: Vec3, gw: Vec3, a: f32) f32 {
-    assert(std.math.approxEqRel(f32, mag(gd), 1.0, 16.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 16.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 16.0 * math.eps));
+    assertNormalized(gd);
+    assertNormalized(gn);
+    assertNormalized(gw);
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const ld: Vec3 = .{ dot(gd, l0), dot(gd, l1), dot(gd, l2) };
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
