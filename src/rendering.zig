@@ -168,7 +168,8 @@ pub fn render(
                 const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
                 const pi: f32 = probBRDF(node.oppi.d, wr, node.surf);
                 const pd: f32 = samp.probLights(node.oppi.d, node.oppi.o, scene);
-                break :blk div(f, pi + pd);
+                const w: f32 = math.sdiv(pi * pi, (pi * pi + pd * pd));
+                break :blk mul(w, div(f, pi));
             };
 
             const estimate_direct: Vec3 = blk: {
@@ -183,10 +184,11 @@ pub fn render(
                 else
                     samp.probLights(sample.dir, node.oppi.o, scene);
                 const pi = probBRDF(sample.dir, wr, node.surf);
-                break :blk div(f, pd + pi);
+                const w: f32 = math.sdiv(pd * pd, (pi * pi + pd * pd));
+                break :blk mul(w, div(f, pd));
             };
 
-            incoming = add(estimate_direct, estimate_indirect); // TODO: probably 0.5 here?
+            incoming = add(estimate_direct, estimate_indirect);
             incoming += node.surf.emit;
         }
 
