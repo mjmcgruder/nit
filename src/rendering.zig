@@ -173,16 +173,11 @@ pub fn render(
             };
 
             const estimate_direct: Vec3 = blk: {
-                const sample = if (node.surf.mtrl == geom.Material.specular)
-                    samp.sampleSpecularBRDF(node.surf.geom.norm, wr)
-                else
-                    samp.sampleLights(node.oppi.o, scene, rng);
+                const sample = samp.sampleLights(node.oppi.o, scene, rng);
+                if (dot(sample, node.surf.geom.norm) <= 0.0) break :blk zero;
                 const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample }, scene) orelse miss).emit;
                 const f: Vec3 = reflectanceIntegrand(sample, wr, emit, node.surf);
-                const pd = if (node.surf.mtrl == geom.Material.specular)
-                    samp.probSpecularBRDF(sample, node.surf.geom.norm, wr)
-                else
-                    samp.probLights(sample, node.oppi.o, scene);
+                const pd = samp.probLights(sample, node.oppi.o, scene);
                 const pi = probBRDF(sample, wr, node.surf);
                 const w: f32 = math.sdiv(pd * pd, (pi * pi + pd * pd));
                 break :blk mul(w, div(f, pd));
