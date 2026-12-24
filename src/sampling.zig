@@ -72,7 +72,7 @@ pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
     const ptoc: Vec3 = s.c - p;
     const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
     const cosd: f32 = dot(normalize(ptoc), d);
-    return if (cosd >= coss) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
+    return if (cosd >= (1.0 - 16.0 * math.eps) * coss) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
 }
 
 test "sampleSphereLight --- unit direction, bounded, no polar bias" {
