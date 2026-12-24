@@ -169,25 +169,30 @@ pub fn render(
             const node: BounceNode = bounce_stack[stack_i];
             const wr: Vec3 = mul(node.oppr.d, -1.0);
 
-            const estimate_indirect: Vec3 = blk: {
+            if (node.surf.mtrl == geom.Material.specular) {
                 const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
-                const pi: f32 = probBRDF(node.oppi.d, wr, node.surf);
-                const pd: f32 = samp.probLights(node.oppi.d, node.oppi.o, scene);
-                const w: f32 = math.sdiv(pi * pi, (pi * pi + pd * pd));
-                break :blk mul(w, div(f, pi));
-            };
+                const p: f32 = samp.probSpecularBRDF(node.oppi.d, node.surf.geom.norm, wr);
+                incoming = div(f, p);
+            } else {
+                const estimate_indirect: Vec3 = blk: {
+                    const f: Vec3 = reflectanceIntegrand(node.oppi.d, wr, incoming, node.surf);
+                    const pi: f32 = probBRDF(node.oppi.d, wr, node.surf);
+                    const pd: f32 = samp.probLights(node.oppi.d, node.oppi.o, scene);
+                    const w: f32 = math.sdiv(pi * pi, (pi * pi + pd * pd));
+                    break :blk mul(w, div(f, pi));
+                };
+                const estimate_direct: Vec3 = blk: {
+                    const sample = samp.sampleLights(node.oppi.o, scene, rng);
+                    const emit = findEmittance(.{ .o = node.oppi.o, .d = sample }, node.surf, scene) orelse break :blk zero;
+                    const f: Vec3 = reflectanceIntegrand(sample, wr, emit, node.surf);
+                    const pd = samp.probLights(sample, node.oppi.o, scene);
+                    const pi = probBRDF(sample, wr, node.surf);
+                    const w: f32 = math.sdiv(pd * pd, (pi * pi + pd * pd));
+                    break :blk mul(w, div(f, pd));
+                };
+                incoming = add(estimate_direct, estimate_indirect);
+            }
 
-            const estimate_direct: Vec3 = blk: {
-                const sample = samp.sampleLights(node.oppi.o, scene, rng);
-                const emit = findEmittance(.{ .o = node.oppi.o, .d = sample }, node.surf, scene) orelse break :blk zero;
-                const f: Vec3 = reflectanceIntegrand(sample, wr, emit, node.surf);
-                const pd = samp.probLights(sample, node.oppi.o, scene);
-                const pi = probBRDF(sample, wr, node.surf);
-                const w: f32 = math.sdiv(pd * pd, (pi * pi + pd * pd));
-                break :blk mul(w, div(f, pd));
-            };
-
-            incoming = add(estimate_direct, estimate_indirect);
             incoming += node.surf.emit;
         }
 
