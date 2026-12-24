@@ -19,7 +19,7 @@ const assertNormalized = prim.assertNormalized;
 
 /// Generates an arbitrary set of local coordinate axes.
 ///   The input normal vector is on the z-axis, all axes are normalized, and the coordinate system
-///   is right-handed. TOOD: implement this with "Building an Orthonormal Basis, Revisited"
+///   is right-handed. TODO: Implement this with "Building an Orthonormal Basis, Revisited".
 pub fn buildCoordinateAxes(n: Vec3) struct { Vec3, Vec3, Vec3 } {
     assertNormalized(n);
     const z: Vec3 = n;
@@ -67,8 +67,9 @@ pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
 
 /// Finds the probability density for an "equal-solid-angle" sphere light sampling process.
 ///   This density is only non-zero when when the cosine of the angle subtended by the sphere from
-///   the perspective of the point is smaller than the cosine of the given direction (with respect
-///   to the vector between the sphere center and vantage point).
+///   the perspective of the point is smaller than the cosine of the given direction with respect
+///   to the vector between the sphere center and vantage point. A small fudge is added to account
+///   for floating point inconsistency between the intersection routines and this one.
 pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
     assertNormalized(d);
     const ptoc: Vec3 = s.c - p;
@@ -119,18 +120,12 @@ pub fn sampleLights(
 ) Vec3 {
     const light: geom.Object = scene.objects[@mod(rng.uint32(), @as(u32, @intCast(scene.num_lights)))];
     const mPosition = math.transformPos(p, light.itfm);
-
-    const sample: Vec3 = switch (light.geom) {
-        .sphere => |sphere| sampleSphereLight(mPosition, sphere, rng),
-        .mesh => unreachable,
-        .box => unreachable,
-    };
-
+    const sample: Vec3 = sampleSphereLight(mPosition, light.geom.sphere, rng); // only spheres rn
     return math.transformDir(sample, light.trfm);
 }
 
 /// Finds the probability density for an "equal-solid-angle" sphere light sampling process over
-/// multiple lights.
+/// multiple evenly weighted lights.
 ///   This implementation sums probability densities over all light sources, I believe this should
 ///   handle the case of multiple overlapping lights correctly.
 pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
@@ -153,9 +148,9 @@ inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
     return .{ x, y };
 }
 
-/// Cosine-weighted hemisphere sampling using Malley's method... sortof.
-///   Really this function samples the light transport equation integrand assuming a Lambertian BRDF
-///   and constant incoming radiance.
+/// Cosine-weighted hemisphere sampling using Malley's method.
+///   This function samples the light transport equation integrand assuming a Lambertian BRDF and
+///   constant incoming radiance. The name is a bit of a misnomer since the cos() term is included.
 pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
     assertNormalized(n);
     const x, const y = sampleDisc(rng);
@@ -176,7 +171,7 @@ test "sampleLambertianBRDF --- is cosine weighted" {
     var nlo: usize = 0;
     var nhi: usize = 0;
     for (1..(1 << 10)) |_| {
-        const dir: Vec3 = sampleLambertianBRDF(.{ 0.0, 0.0, 1.0 }, &rng).dir;
+        const dir: Vec3 = sampleLambertianBRDF(.{ 0.0, 0.0, 1.0 }, &rng);
         if (dir[2] > comptime @sqrt(0.5)) nhi += 1 else nlo += 1;
     }
     const hifrac = @as(f32, @floatFromInt(nhi)) / @as(f32, @floatFromInt(nlo + nhi));
@@ -204,7 +199,7 @@ pub fn probSpecularBRDF(d: Vec3, n: Vec3, w: Vec3) f32 {
 test "sampleSpecularBRDF --- correct direction" {
     const n: Vec3 = normalize(.{ -1.0, 0.0, -1.0 });
     const w: Vec3 = normalize(.{ 0.0, 0.0, -1.0 });
-    const r: Vec3 = sampleSpecularBRDF(n, w).dir;
+    const r: Vec3 = sampleSpecularBRDF(n, w);
     try std.testing.expectApproxEqRel(-1.0, r[0], 4.0 * math.eps);
     try std.testing.expectApproxEqAbs(0.0, r[1], 4.0 * math.eps);
     try std.testing.expectApproxEqAbs(0.0, r[2], 4.0 * math.eps);
@@ -213,7 +208,7 @@ test "sampleSpecularBRDF --- correct direction" {
 test "sampleSpecularBRDF --- equal dot product" {
     const n: Vec3 = normalize(.{ -1.0, -1.0, -1.0 });
     const w: Vec3 = normalize(.{ 3.0, 2.0, 1.0 });
-    const r: Vec3 = sampleSpecularBRDF(n, w).dir;
+    const r: Vec3 = sampleSpecularBRDF(n, w);
     try std.testing.expectApproxEqRel(dot(n, w), dot(n, r), 4.0 * math.eps);
 }
 
