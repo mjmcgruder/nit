@@ -10,17 +10,18 @@ const sub = math.sub;
 const mul = math.mul;
 const dot = math.dot;
 const mag = math.mag;
+const div = math.div;
 const Vec3 = math.Vec3;
 const cross = math.cross;
 const normalize = math.normalize;
 
-const assert = std.debug.assert;
+const assertNormalized = prim.assertNormalized;
 
-/// Generates an arbitrary set of local coordinate axes such that the input normal vector is on the
-/// z-axis, all axes are normalized, and the coordinate system is right-handed.
-/// NOTE: The input normal vector MUST be normalized for correct results.
+/// Generates an arbitrary set of local coordinate axes.
+///   The input normal vector is on the z-axis, all axes are normalized, and the coordinate system
+///   is right-handed. TODO: Implement this with "Building an Orthonormal Basis, Revisited".
 pub fn buildCoordinateAxes(n: Vec3) struct { Vec3, Vec3, Vec3 } {
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+    assertNormalized(n);
     const z: Vec3 = n;
     const y: Vec3 = normalize(cross(z, if (@abs(z[0]) < 0.9) math.unit_x else math.unit_y));
     const x: Vec3 = cross(y, z);
@@ -43,12 +44,8 @@ test "buildLocalCoordinateAxes --- is normalized" {
     try std.testing.expectApproxEqRel(1.0, mag(z), 4.0 * math.eps);
 }
 
-pub const Sample = struct {
-    dir: Vec3,
-    p: f32,
-};
-
-inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Sample {
+/// "Equal-solid-angle" sampling of a cone (notionally oriented along the z-axis).
+inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Vec3 {
     const tpi: f32 = comptime 2.0 * std.math.pi;
     const omc: f32 = 1.0 - cos_angle;
     const phi: f32 = tpi * rng.float32();
@@ -56,17 +53,29 @@ inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Sample {
     const sth: f32 = @sqrt(@max(1.0 - cth * cth, 0.0));
     const cph: f32 = @cos(phi);
     const sph: f32 = @sin(phi);
-    return .{ .dir = .{ sth * cph, sth * sph, cth }, .p = 1.0 / (tpi * omc) };
+    return .{ sth * cph, sth * sph, cth };
 }
 
-pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Sample {
+/// "Equal-solid-angle" sampling of the cone subtended by a sphere as viewed from a particular
+/// position.
+pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
     const ptoc: Vec3 = sub(s.c, p);
-    const samp: Sample = sampleCone(@sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0)), rng);
+    const samp: Vec3 = sampleCone(@sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0)), rng);
     const x, const y, const z = buildCoordinateAxes(normalize(ptoc));
-    return .{
-        .dir = add(add(mul(x, samp.dir[0]), mul(y, samp.dir[1])), mul(z, samp.dir[2])),
-        .p = samp.p,
-    };
+    return add(add(mul(x, samp[0]), mul(y, samp[1])), mul(z, samp[2]));
+}
+
+/// Finds the probability density for an "equal-solid-angle" sphere light sampling process.
+///   This density is only non-zero when when the cosine of the angle subtended by the sphere from
+///   the perspective of the point is smaller than the cosine of the given direction with respect
+///   to the vector between the sphere center and vantage point. A small fudge is added to account
+///   for floating point inconsistency between the intersection routines and this one.
+pub fn probSphereLight(d: Vec3, p: Vec3, s: prim.Sphere) f32 {
+    assertNormalized(d);
+    const ptoc: Vec3 = s.c - p;
+    const coss: f32 = @sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0));
+    const cosd: f32 = dot(normalize(ptoc), d);
+    return if (cosd >= (1.0 - 16.0 * math.eps) * coss) math.sdiv(1.0, (2.0 * std.math.pi * (1.0 - coss))) else 0.0;
 }
 
 test "sampleSphereLight --- unit direction, bounded, no polar bias" {
@@ -84,9 +93,9 @@ test "sampleSphereLight --- unit direction, bounded, no polar bias" {
     var nlo: usize = 0;
     var nhi: usize = 0;
     for (1..(1 << 10)) |_| {
-        const samp: Sample = sampleSphereLight(p, s, &rng);
-        try std.testing.expectApproxEqRel(1.0, mag(samp.dir), 4.0 * math.eps);
-        const cost: f32 = dot(cntr, samp.dir);
+        const samp: Vec3 = sampleSphereLight(p, s, &rng);
+        try std.testing.expectApproxEqRel(1.0, mag(samp), 4.0 * math.eps);
+        const cost: f32 = dot(cntr, samp);
         try std.testing.expect(cost > cost_max);
         if (cost < cost_cut) {
             nlo += 1;
@@ -99,34 +108,38 @@ test "sampleSphereLight --- unit direction, bounded, no polar bias" {
 }
 
 /// Samples the set of light sources in the scene.
-/// This function constructs a continuous probability distribution from a discrete distribution over
-/// the light sources (evenly weighted at the moment) and a continuous probability distribution over
-/// each light source. Notice that discrete and continuous distributions compose nicely since each
-/// discrete probability must be less than 1 and the collection sums to one. This turns into a
-/// weighted average of continuous distributions (which each integrate to one).
+///   This function constructs a continuous probability distribution from a discrete distribution
+///   over the light sources (evenly weighted at the moment) and a continuous probability
+///   distribution over each light source. Notice that discrete and continuous distributions compose
+///   nicely since each discrete probability must be less than 1 and the collection sums to one.
+///   This turns into a weighted average of continuous distributions (which each integrate to one).
 pub fn sampleLights(
     p: Vec3,
     scene: geom.Scene,
     rng: *rand.PCGHash,
-) ?struct { Sample, geom.Object } {
+) Vec3 {
     const light: geom.Object = scene.objects[@mod(rng.uint32(), @as(u32, @intCast(scene.num_lights)))];
     const mPosition = math.transformPos(p, light.itfm);
-
-    const one_light_sample: Sample = switch (light.geom) {
-        .sphere => |sphere| sampleSphereLight(mPosition, sphere, rng),
-        .mesh => null,
-        .box => null,
-    } orelse return null;
-
-    const all_light_sample = Sample{
-        .dir = math.transformDir(one_light_sample.dir, light.trfm),
-        .p = one_light_sample.p / @as(f32, @floatFromInt(scene.num_lights)),
-    };
-    assert(std.math.approxEqAbs(f32, math.mag(all_light_sample.dir), 1.0, 4.0 * math.eps));
-
-    return .{ all_light_sample, light };
+    const sample: Vec3 = sampleSphereLight(mPosition, light.geom.sphere, rng); // only spheres rn
+    return math.transformDir(sample, light.trfm);
 }
 
+/// Finds the probability density for an "equal-solid-angle" sphere light sampling process over
+/// multiple evenly weighted lights.
+///   This implementation sums probability densities over all light sources, I believe this should
+///   handle the case of multiple overlapping lights correctly.
+pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
+    assertNormalized(d);
+    var sum: f32 = 0.0;
+    for (scene.objects[0..scene.num_lights]) |light| {
+        const md = math.transformDir(d, light.itfm);
+        const mp = math.transformPos(p, light.itfm);
+        sum += probSphereLight(md, mp, light.geom.sphere);
+    }
+    return sum / @as(f32, @floatFromInt(scene.num_lights));
+}
+
+/// Equal-area sampling of the unit disk.
 inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
     const r: f32 = @sqrt(rng.float32());
     const t: f32 = 2.0 * std.math.pi * rng.float32();
@@ -135,17 +148,22 @@ inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
     return .{ x, y };
 }
 
-/// Cosine-weighted hemisphere sampling using Malley's method... sortof.
-/// Really this function samples the light transport equation integrand assuming a Lambertian BRDF
-/// and constant incoming radiance.
-/// NOTE: The input normal vector MUST be normalized for correct results.
-pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Sample {
-    assert(std.math.approxEqRel(f32, mag(n), 1.0, 4.0 * math.eps));
+/// Cosine-weighted hemisphere sampling using Malley's method.
+///   This function samples the light transport equation integrand assuming a Lambertian BRDF and
+///   constant incoming radiance. The name is a bit of a misnomer since the cos() term is included.
+pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
+    assertNormalized(n);
     const x, const y = sampleDisc(rng);
     const z: f32 = @sqrt(@max(1.0 - x * x - y * y, 0.0));
     const x_axis, const y_axis, const z_axis = buildCoordinateAxes(n);
-    const d = normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
-    return .{ .dir = d, .p = dot(d, n) / std.math.pi };
+    return normalize(add(add(mul(x_axis, x), mul(y_axis, y)), mul(z_axis, z)));
+}
+
+/// Computes the probability density of a given direction under cosine-weighted hemisphere sampling.
+pub fn probLambertianBRDF(d: Vec3, n: Vec3) f32 {
+    assertNormalized(d);
+    assertNormalized(n);
+    return @max(dot(d, n) / std.math.pi, 0.0);
 }
 
 test "sampleLambertianBRDF --- is cosine weighted" {
@@ -153,7 +171,7 @@ test "sampleLambertianBRDF --- is cosine weighted" {
     var nlo: usize = 0;
     var nhi: usize = 0;
     for (1..(1 << 10)) |_| {
-        const dir: Vec3 = sampleLambertianBRDF(.{ 0.0, 0.0, 1.0 }, &rng).dir;
+        const dir: Vec3 = sampleLambertianBRDF(.{ 0.0, 0.0, 1.0 }, &rng);
         if (dir[2] > comptime @sqrt(0.5)) nhi += 1 else nlo += 1;
     }
     const hifrac = @as(f32, @floatFromInt(nhi)) / @as(f32, @floatFromInt(nlo + nhi));
@@ -162,14 +180,26 @@ test "sampleLambertianBRDF --- is cosine weighted" {
 
 /// Computes specular reflection given a normal vector, and a vector "w" pointing toward the light
 /// source (this is the opposite of the light's travel direction).
-pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Sample {
-    return .{ .dir = prim.reflect(w, n), .p = 1.0 };
+pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Vec3 {
+    return prim.reflect(w, n);
+}
+
+/// Computes the probability density of a given direction under a Dirac sampling... sortof.
+///   Really specular reflection is a Dirac function so the probability density should be infinite.
+///   This only works when input to a standard Monte Carlo estimator and the function being sampled
+///   is also Dirac (Dirac deltas in numerator and denominator cancel).
+pub fn probSpecularBRDF(d: Vec3, n: Vec3, w: Vec3) f32 {
+    assertNormalized(d);
+    assertNormalized(n);
+    assertNormalized(w);
+    const specular: Vec3 = prim.reflect(w, n);
+    return if (@abs(1.0 - dot(specular, d)) < 16.0 * math.eps) 1.0 else 0.0;
 }
 
 test "sampleSpecularBRDF --- correct direction" {
     const n: Vec3 = normalize(.{ -1.0, 0.0, -1.0 });
     const w: Vec3 = normalize(.{ 0.0, 0.0, -1.0 });
-    const r: Vec3 = sampleSpecularBRDF(n, w).dir;
+    const r: Vec3 = sampleSpecularBRDF(n, w);
     try std.testing.expectApproxEqRel(-1.0, r[0], 4.0 * math.eps);
     try std.testing.expectApproxEqAbs(0.0, r[1], 4.0 * math.eps);
     try std.testing.expectApproxEqAbs(0.0, r[2], 4.0 * math.eps);
@@ -178,7 +208,7 @@ test "sampleSpecularBRDF --- correct direction" {
 test "sampleSpecularBRDF --- equal dot product" {
     const n: Vec3 = normalize(.{ -1.0, -1.0, -1.0 });
     const w: Vec3 = normalize(.{ 3.0, 2.0, 1.0 });
-    const r: Vec3 = sampleSpecularBRDF(n, w).dir;
+    const r: Vec3 = sampleSpecularBRDF(n, w);
     try std.testing.expectApproxEqRel(dot(n, w), dot(n, r), 4.0 * math.eps);
 }
 
@@ -256,19 +286,28 @@ test "sampleVisibleNormalDistribution --- produces plausible samples" {
     try std.testing.expect(sample[2] > 0.99999);
 }
 
-/// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution. This function and
-/// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
-/// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
-pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Sample {
-    assert(std.math.approxEqRel(f32, mag(gn), 1.0, 4.0 * math.eps));
-    assert(std.math.approxEqRel(f32, mag(gw), 1.0, 4.0 * math.eps));
+/// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution.
+///   This function and its sub-functions follow the procedure outlined in PBR 4ed section 9.6.
+///   Multiple-scattering is ignored. The input vieweing direction "gw" points from the surface
+///   toward the viewer.
+pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Vec3 {
+    assertNormalized(gn);
+    assertNormalized(gw);
     const l0, const l1, const l2 = buildCoordinateAxes(gn);
     const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
     const ls: Vec3 = sampleVisibleNormalDistribution(lw, a, rng);
     const lr: Vec3 = prim.reflect(lw, ls);
     if (lr[2] <= 0.0) return null;
-    return .{
-        .dir = mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]),
-        .p = visibleNormalDistribution(lw, ls, a) / (4.0 * dot(ls, lw)),
-    };
+    return mul(l0, lr[0]) + mul(l1, lr[1]) + mul(l2, lr[2]);
+}
+
+pub fn probTorranceSparrowBRDF(gd: Vec3, gn: Vec3, gw: Vec3, a: f32) f32 {
+    assertNormalized(gd);
+    assertNormalized(gn);
+    assertNormalized(gw);
+    const l0, const l1, const l2 = buildCoordinateAxes(gn);
+    const ld: Vec3 = .{ dot(gd, l0), dot(gd, l1), dot(gd, l2) };
+    const lw: Vec3 = .{ dot(gw, l0), dot(gw, l1), dot(gw, l2) };
+    const lm: Vec3 = div(ld + lw, math.mag(ld + lw));
+    return math.sdiv(visibleNormalDistribution(lw, lm, a), (4.0 * dot(lm, lw)));
 }
