@@ -56,6 +56,11 @@ fn computeBRDF(wi: Vec3, wr: Vec3, surf: geom.IntersectResult) Vec3 {
     };
 }
 
+fn findEmittance(path: prim.Ray, surf: geom.IntersectResult, scene: geom.Scene) ?Vec3 {
+    if (dot(path.d, surf.geom.norm) <= 0.0) return null;
+    return (geom.intersectScene(path, scene) orelse miss).emit;
+}
+
 fn sampleBRDF(wr: Vec3, surf: geom.IntersectResult, rng: *rand.PCGHash) ?Vec3 {
     return switch (surf.mtrl) {
         geom.Material.diffuse => samp.sampleLambertianBRDF(surf.geom.norm, rng),
@@ -98,11 +103,11 @@ pub fn renderDirectLighting(
             samp.sampleSpecularBRDF(surf.geom.norm, wr)
         else
             samp.sampleLights(orig, scene, rng);
+        const emit = findEmittance(.{ .o = orig, .d = sample }, surf, scene) orelse continue;
         const p = if (surf.mtrl == geom.Material.specular)
             samp.probSpecularBRDF(sample, surf.geom.norm, wr)
         else
             samp.probLights(sample, orig, scene);
-        const emit = (geom.intersectScene(.{ .o = orig, .d = sample }, scene) orelse miss).emit;
         const estimate: Vec3 = div(reflectanceIntegrand(sample, wr, emit, surf), p);
         sum = add(sum, estimate);
     }
@@ -174,8 +179,7 @@ pub fn render(
 
             const estimate_direct: Vec3 = blk: {
                 const sample = samp.sampleLights(node.oppi.o, scene, rng);
-                if (dot(sample, node.surf.geom.norm) <= 0.0) break :blk zero;
-                const emit = (geom.intersectScene(.{ .o = node.oppi.o, .d = sample }, scene) orelse miss).emit;
+                const emit = findEmittance(.{ .o = node.oppi.o, .d = sample }, node.surf, scene) orelse break :blk zero;
                 const f: Vec3 = reflectanceIntegrand(sample, wr, emit, node.surf);
                 const pd = samp.probLights(sample, node.oppi.o, scene);
                 const pi = probBRDF(sample, wr, node.surf);
