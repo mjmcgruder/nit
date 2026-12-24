@@ -17,9 +17,9 @@ const normalize = math.normalize;
 
 const assertNormalized = prim.assertNormalized;
 
-/// Generates an arbitrary set of local coordinate axes such that the input normal vector is on the
-/// z-axis, all axes are normalized, and the coordinate system is right-handed.
-/// NOTE: The input normal vector MUST be normalized for correct results.
+/// Generates an arbitrary set of local coordinate axes.
+///   The input normal vector is on the z-axis, all axes are normalized, and the coordinate system
+///   is right-handed. TOOD: implement this with "Building an Orthonormal Basis, Revisited"
 pub fn buildCoordinateAxes(n: Vec3) struct { Vec3, Vec3, Vec3 } {
     assertNormalized(n);
     const z: Vec3 = n;
@@ -44,6 +44,7 @@ test "buildLocalCoordinateAxes --- is normalized" {
     try std.testing.expectApproxEqRel(1.0, mag(z), 4.0 * math.eps);
 }
 
+/// "Equal-solid-angle" sampling of a cone (notionally oriented along the z-axis).
 inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Vec3 {
     const tpi: f32 = comptime 2.0 * std.math.pi;
     const omc: f32 = 1.0 - cos_angle;
@@ -55,6 +56,8 @@ inline fn sampleCone(cos_angle: f32, rng: *rand.PCGHash) Vec3 {
     return .{ sth * cph, sth * sph, cth };
 }
 
+/// "Equal-solid-angle" sampling of the cone subtended by a sphere as viewed from a particular
+/// position.
 pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
     const ptoc: Vec3 = sub(s.c, p);
     const samp: Vec3 = sampleCone(@sqrt(@max(1.0 - ((s.r * s.r) / dot(ptoc, ptoc)), 0.0)), rng);
@@ -62,8 +65,7 @@ pub fn sampleSphereLight(p: Vec3, s: prim.Sphere, rng: *rand.PCGHash) Vec3 {
     return add(add(mul(x, samp[0]), mul(y, samp[1])), mul(z, samp[2]));
 }
 
-/// For the sampling process of a single sphere light, finds the probability density of a given
-/// sample direction.
+/// Finds the probability density for an "equal-solid-angle" sphere light sampling process.
 ///   This density is only non-zero when when the cosine of the angle subtended by the sphere from
 ///   the perspective of the point is smaller than the cosine of the given direction (with respect
 ///   to the vector between the sphere center and vantage point).
@@ -105,11 +107,11 @@ test "sampleSphereLight --- unit direction, bounded, no polar bias" {
 }
 
 /// Samples the set of light sources in the scene.
-/// This function constructs a continuous probability distribution from a discrete distribution over
-/// the light sources (evenly weighted at the moment) and a continuous probability distribution over
-/// each light source. Notice that discrete and continuous distributions compose nicely since each
-/// discrete probability must be less than 1 and the collection sums to one. This turns into a
-/// weighted average of continuous distributions (which each integrate to one).
+///   This function constructs a continuous probability distribution from a discrete distribution
+///   over the light sources (evenly weighted at the moment) and a continuous probability
+///   distribution over each light source. Notice that discrete and continuous distributions compose
+///   nicely since each discrete probability must be less than 1 and the collection sums to one.
+///   This turns into a weighted average of continuous distributions (which each integrate to one).
 pub fn sampleLights(
     p: Vec3,
     scene: geom.Scene,
@@ -127,8 +129,8 @@ pub fn sampleLights(
     return math.transformDir(sample, light.trfm);
 }
 
-/// For the sampling process of multiple sphere lights above, computes the probability density of
-/// the given sample direction.
+/// Finds the probability density for an "equal-solid-angle" sphere light sampling process over
+/// multiple lights.
 ///   This implementation sums probability densities over all light sources, I believe this should
 ///   handle the case of multiple overlapping lights correctly.
 pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
@@ -142,6 +144,7 @@ pub fn probLights(d: Vec3, p: Vec3, scene: geom.Scene) f32 {
     return sum / @as(f32, @floatFromInt(scene.num_lights));
 }
 
+/// Equal-area sampling of the unit disk.
 inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
     const r: f32 = @sqrt(rng.float32());
     const t: f32 = 2.0 * std.math.pi * rng.float32();
@@ -151,9 +154,8 @@ inline fn sampleDisc(rng: *rand.PCGHash) struct { f32, f32 } {
 }
 
 /// Cosine-weighted hemisphere sampling using Malley's method... sortof.
-/// Really this function samples the light transport equation integrand assuming a Lambertian BRDF
-/// and constant incoming radiance.
-/// NOTE: The input normal vector MUST be normalized for correct results.
+///   Really this function samples the light transport equation integrand assuming a Lambertian BRDF
+///   and constant incoming radiance.
 pub fn sampleLambertianBRDF(n: Vec3, rng: *rand.PCGHash) Vec3 {
     assertNormalized(n);
     const x, const y = sampleDisc(rng);
@@ -190,7 +192,7 @@ pub fn sampleSpecularBRDF(n: Vec3, w: Vec3) Vec3 {
 /// Computes the probability density of a given direction under a Dirac sampling... sortof.
 ///   Really specular reflection is a Dirac function so the probability density should be infinite.
 ///   This only works when input to a standard Monte Carlo estimator and the function being sampled
-///   is also Dirac (Dirac delas in numerator and denominator cancel).
+///   is also Dirac (Dirac deltas in numerator and denominator cancel).
 pub fn probSpecularBRDF(d: Vec3, n: Vec3, w: Vec3) f32 {
     assertNormalized(d);
     assertNormalized(n);
@@ -289,9 +291,10 @@ test "sampleVisibleNormalDistribution --- produces plausible samples" {
     try std.testing.expect(sample[2] > 0.99999);
 }
 
-/// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution. This function and
-/// its sub-functions follow the procedure outlined in PBR 4ed section 9.6. Multiple-scattering is
-/// ignored. The input vieweing direction "gw" points from the surface toward the viewer.
+/// Torrance-Sparrow BRDF for the Trowbridge-Reitz microfacet normal distribution.
+///   This function and its sub-functions follow the procedure outlined in PBR 4ed section 9.6.
+///   Multiple-scattering is ignored. The input vieweing direction "gw" points from the surface
+///   toward the viewer.
 pub fn sampleTorranceSparrowBRDF(gn: Vec3, gw: Vec3, a: f32, rng: *rand.PCGHash) ?Vec3 {
     assertNormalized(gn);
     assertNormalized(gw);
