@@ -113,8 +113,8 @@ fn render(
         };
         const pixel_color = switch (settings.renderer) {
             .depth => rend.renderDepth(ray, scene),
-            .direct_lighting => rend.renderDirectLighting(ray, scene, settings.num_samples, rng),
-            .path_tracing => rend.render(ray, scene, settings.num_samples, rng),
+            .direct => rend.renderDirectLighting(ray, scene, settings.num_samples, rng),
+            .indirect => rend.render(ray, scene, settings.num_samples, rng),
         };
 
         // set final color value

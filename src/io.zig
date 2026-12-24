@@ -11,7 +11,7 @@ const Vec4 = math.Vec4;
 const Vec3c = math.Vec3c;
 
 pub const Settings = struct {
-    renderer: rend.Renderers = .path_tracing,
+    renderer: rend.Renderers = .indirect,
     thread_count: usize = 8,
     num_samples: usize = 1 << 0,
     window_w: usize = 1920,
@@ -129,8 +129,8 @@ const geometry_type_map = std.StaticStringMap(std.meta.Tag(geom.GeometryType)).i
 
 const renderer_map = std.StaticStringMap(rend.Renderers).initComptime(.{
     .{ "depth", .depth },
-    .{ "direct", .direct_lighting },
-    .{ "path_tracing", .path_tracing },
+    .{ "direct", .direct },
+    .{ "indirect", .indirect },
 });
 
 const whitespace: []const u8 = " \t\r\n";

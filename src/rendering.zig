@@ -16,8 +16,8 @@ const normalize = math.normalize;
 
 pub const Renderers = enum {
     depth,
-    direct_lighting,
-    path_tracing,
+    direct,
+    indirect,
 };
 
 const bump = 1.0e-5;
