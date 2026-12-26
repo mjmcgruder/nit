@@ -38,4 +38,10 @@ pub fn build(b: *std.Build) !void {
         .use_llvm = use_llvm,
     });
     b.installArtifact(exe);
+
+    b.installDirectory(.{
+        .source_dir = b.path("examples"),
+        .install_dir = .bin,
+        .install_subdir = "",
+    });
 }

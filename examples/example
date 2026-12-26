@@ -1,0 +1,64 @@
+renderer        = indirect
+num_threads     = 2
+num_samples     = 4
+window_width    = 2400
+window_height   = 800
+camera_position = 0.0,0.0,0.0
+target_position = 0.5,-0.15,0.0
+up_vector       = 0.0,1.0,0.0
+horizontal_fov  = 60.0
+
+# light(s)
+
+object sphere
+  geom      = 0.04
+  translate = 0.0,0.1,-0.2
+  refl      = 0.0,0.0,0.0
+  emit      = 125.0,125.0,125.0
+  mtrl      = diffuse
+end
+
+object sphere
+  geom      = 0.04
+  translate = 0.5,0.1,0.5
+  refl      = 0.0,0.0,0.0
+  emit      = 125.0,125.0,125.0
+  mtrl      = diffuse
+end
+
+# floor
+
+object box
+  geom      = 10.0,1.0,10.0
+  translate = 0.0,-1.2,0.0
+  refl      = 0.5,0.5,0.5
+  mtrl      = diffuse
+  alpha     = 0.5
+end
+
+# model(s)
+
+object mesh
+  geom      = ./assets/utah_teapot.stl
+  scale     = 0.12
+  rotate    = 0.0,1.0,0.0,120.0
+  translate = 0.49,-0.19,0.09
+  refl      = 0.451,0.490,0.520
+  mtrl      = rough
+  alpha     = 0.1
+end
+
+object box
+  geom       = 0.1,0.01,0.2
+  translate  = 0.5,-0.2,0.0
+  refl       = 0.733,0.718,0.675
+  mtrl       = diffuse
+end
+
+object sphere
+  geom       = 0.06
+  translate  = 0.47,-0.13,-0.09
+  refl       = 1.0,0.0,0.0
+  mtrl       = rough
+  alpha      = 0.4
+end
