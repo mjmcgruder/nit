@@ -1,5 +1,7 @@
 # nit
 
+![Utah teapot and frosty red orb on a small pedestal.](assets/banner.png)
+
 ## Why?
 
 A few years ago I saw Nathan Reed's blog post 'Reading Veach's Thesis' and thought that understanding the methods would be cool one day. I'm nowhere near understanding Veach's thesis yet but I know more Monte Carlo than ever and I'm having fun.
