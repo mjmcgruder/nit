@@ -35,10 +35,8 @@ zig test nit.zig
 
 ## Status and Radmap
 
-The current path tracing implementation is simple next event estimation. The light transport equation is split into direct and indirect components, each is estimated separately, and the estimates are summed. The directional form of the light transport equation is used. Variance is high in the presence of specular reflection as expected.
+The current implementation traces backward from the camera using a recursive, directional form of the light transport equation. Light source samples are taken at each bounce and incorporated through multiple importance sampling. I want to fix this method's trouble with caustics next.
 
-to learn list:
-- glossy reflection (mostly to test MIS properly)
-- multiple importance sampling
+"to investigate" list:
 - bi-directional methods
 - metropolis light transport
